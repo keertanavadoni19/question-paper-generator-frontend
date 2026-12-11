@@ -5,6 +5,7 @@ import PageHeader from "../components/ui/PageHeader";
 import StatCard from "../components/ui/StatCard";
 import Card from "../components/ui/Card";
 import Loader from "../components/ui/Loader";
+import LoadError from "../components/ui/LoadError";
 import Button from "../components/ui/Button";
 import BarChart from "../components/charts/BarChart";
 import HBarList from "../components/charts/HBarList";
@@ -16,11 +17,15 @@ export default function Analytics() {
   const { user, isAdmin } = useAuth();
   const [data, setData] = useState(null);
   const [showTable, setShowTable] = useState(false);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    getAnalytics(user).then(setData);
-  }, [user]);
+    setError("");
+    getAnalytics(user).then(setData).catch((err) => setError(err.message));
+  }, [user, attempt]);
 
+  if (error && !data) return <LoadError what="analytics" message={error} onRetry={() => setAttempt((n) => n + 1)} />;
   if (!data) return <Loader label="Crunching numbers…" />;
 
   return (

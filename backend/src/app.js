@@ -9,8 +9,13 @@ import { usersRepo, papersRepo, settingsRepo, usageRepo, toAppUser } from "./rep
 import { DB_SUBJECT, KINDS, biologyPart, chapterKey, examAllows, examKinds, questionToRow, rowToQuestion } from "./normalize.js";
 import { computeAnalytics } from "../../src/shared/analytics.js";
 import { getExam } from "../../src/data/exams.js";
+import { getDepartment } from "../../src/data/departments.js";
+import { applyChanges, canSee, createAssignment, createCommission, sortAssignments } from "../../src/shared/assignments.js";
 
 const OVERRIDES_KEY = "qpg_syllabus_overrides";
+// Work assignments and department HODs live in public.settings (key → jsonb), so no new tables are needed.
+const DEPARTMENTS_KEY = "qpg_departments";
+const ASSIGNMENTS_KEY = "qpg_assignments";
 const httpError = (status, message, extra) => Object.assign(new Error(message), { status, ...extra });
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -36,8 +41,8 @@ export function createApp({ config, clients, log = console }) {
       const p = jwt.verify(token, config.jwtSecret);
       req.user = { id: p.sub, role: p.role, fullName: p.name };
       next();
-    } catch {
-      next(httpError(401, "Your session has expired. Please log in again."));
+    } catch (err) {
+      next(httpError(401, err?.name === "TokenExpiredError" ? "Your session has expired. Please log in again." : "You are not signed in. Please log in again."));
     }
   };
   const requireAdmin = (req, _res, next) => (req.user?.role === "admin" ? next() : next(httpError(403, "Only administrators can do this.")));
@@ -74,6 +79,15 @@ export function createApp({ config, clients, log = console }) {
     res.json({ user, token: sign(user) });
   }));
 
+  // Re-validates a stored session (called when the app loads). Returns the current user record and a
+  // fresh token, so role/status changes made by an admin take effect and active sessions stay alive.
+  app.get("/api/auth/me", requireAuth, wrap(async (req, res) => {
+    const row = await users.get(req.user.id);
+    const user = row && toAppUser(row);
+    if (!user || user.status !== "active") throw httpError(401, "Your account is no longer active. Please contact the administrator.");
+    res.json({ user, token: sign(user) });
+  }));
+
   app.post("/api/auth/signup", wrap(async (req, res) => {
     if (!config.allowSignup) throw httpError(403, "Sign-up is turned off. Please ask an administrator to create your account.");
     const { fullName = "", email = "", password = "" } = req.body ?? {};
@@ -87,7 +101,7 @@ export function createApp({ config, clients, log = console }) {
   app.patch("/api/users/:id", requireAuth, wrap(async (req, res) => {
     const self = req.user.id === req.params.id;
     if (!self && req.user.role !== "admin") throw httpError(403, "You can only change your own profile.");
-    const allowed = req.user.role === "admin" && !self ? ["fullName", "email", "role", "status"] : ["fullName", "email"];
+    const allowed = req.user.role === "admin" && !self ? ["fullName", "email", "role", "status", "subject"] : req.user.role === "admin" ? ["fullName", "email", "subject"] : ["fullName", "email"];
     const changes = Object.fromEntries(Object.entries(req.body ?? {}).filter(([k]) => allowed.includes(k)));
     res.json(toAppUser(await users.update(req.params.id, changes)));
   }));
@@ -264,7 +278,16 @@ export function createApp({ config, clients, log = console }) {
     res.status(201).json({ ...saved, warnings: paper.warnings });
   }));
   app.get("/api/papers", requireAuth, wrap(async (req, res) => res.json(await papers.list(req.user))));
-  app.get("/api/papers/:id", requireAuth, wrap(async (req, res) => res.json(await papers.get(req.params.id, req.user))));
+  app.get("/api/papers/:id", requireAuth, wrap(async (req, res) => {
+    // A department HOD may open papers submitted to them for review.
+    let viewer = req.user;
+    if (req.user.role !== "admin") {
+      const deps = await loadDepartments();
+      const reviewer = (await loadAssignments()).some((a) => a.paperId === req.params.id && a.assigneeId !== req.user.id && canSee(a, req.user, deps));
+      if (reviewer) viewer = { ...req.user, role: "admin" };
+    }
+    res.json(await papers.get(req.params.id, viewer));
+  }));
   app.post("/api/papers", requireAuth, wrap(async (req, res) => {
     const paper = { ...req.body, createdBy: { id: req.user.id, name: req.user.fullName } };
     if (!paper?.id || !Array.isArray(paper.questions)) throw httpError(400, "Invalid paper");
@@ -287,6 +310,64 @@ export function createApp({ config, clients, log = console }) {
     const syllabus = await syllabusFor(paper.examId);
     const fresh = await regenerateQuestion({ index, clients, examId: paper.examId, section, syllabus, target, usedBankIds: paper.questions.map((q) => q.bankId).filter(Boolean) });
     res.json({ ...fresh, id: target.id, sectionId: target.sectionId, marks: target.marks, negative: target.negative, examIds: [paper.examId] });
+  }));
+
+  // ── departments & work assignments ──
+  const loadDepartments = async () => (await settings.get(DEPARTMENTS_KEY, {})) ?? {};
+  const loadAssignments = async () => (await settings.get(ASSIGNMENTS_KEY, [])) ?? [];
+  const saveAssignments = (list, userId) => settings.set(ASSIGNMENTS_KEY, list, userId);
+
+  app.get("/api/departments", requireAuth, wrap(async (_req, res) => res.json(await loadDepartments())));
+  app.put("/api/departments/:id", requireAuth, requireAdmin, wrap(async (req, res) => {
+    if (!getDepartment(req.params.id)) throw httpError(404, "Unknown department.");
+    const hodId = req.body?.hodId ? String(req.body.hodId) : "";
+    if (hodId && !(await users.get(hodId))) throw httpError(400, "That user does not exist.");
+    const next = { ...(await loadDepartments()), [req.params.id]: { hodId } };
+    await settings.set(DEPARTMENTS_KEY, next, req.user.id);
+    res.json(next);
+  }));
+
+  app.get("/api/assignments", requireAuth, wrap(async (req, res) => {
+    const deps = await loadDepartments();
+    res.json(sortAssignments((await loadAssignments()).filter((a) => canSee(a, req.user, deps))));
+  }));
+  app.post("/api/assignments", requireAuth, requireAdmin, wrap(async (req, res) => {
+    const assignee = await users.get(String(req.body?.assigneeId ?? ""));
+    if (!assignee) throw httpError(400, "Choose who should do this work.");
+    const created = createAssignment({ ...req.body, assigneeName: assignee.name }, req.user, `as-${crypto.randomUUID()}`);
+    await saveAssignments([created, ...(await loadAssignments())], req.user.id);
+    res.status(201).json(created);
+  }));
+  app.post("/api/commissions", requireAuth, requireAdmin, wrap(async (req, res) => {
+    const body = req.body ?? {};
+    const subjects = [];
+    for (const s of Array.isArray(body.subjects) ? body.subjects : []) {
+      const assignee = s?.assigneeId ? await users.get(String(s.assigneeId)) : null;
+      if (!assignee) throw httpError(400, `Choose a teacher for ${s?.subjectName || "every subject"}.`);
+      subjects.push({ ...s, assigneeName: assignee.name });
+    }
+    const created = createCommission({ ...body, subjects }, req.user, () => `as-${crypto.randomUUID()}`);
+    await saveAssignments([...created, ...(await loadAssignments())], req.user.id);
+    res.status(201).json(created);
+  }));
+  app.patch("/api/assignments/:id", requireAuth, wrap(async (req, res) => {
+    const list = await loadAssignments();
+    const current = list.find((a) => a.id === req.params.id);
+    if (!current) throw httpError(404, "Assignment not found.");
+    const changes = { ...(req.body ?? {}) };
+    if (!changes.action && changes.assigneeId) {
+      const assignee = await users.get(String(changes.assigneeId));
+      if (!assignee) throw httpError(400, "Choose who should do this work.");
+      changes.assigneeName = assignee.name;
+    }
+    if (changes.action === "submit" && changes.paperId) await papers.get(String(changes.paperId), req.user); // must be the submitter's own paper
+    const updated = applyChanges(current, changes, req.user, await loadDepartments());
+    await saveAssignments(list.map((a) => (a.id === updated.id ? updated : a)), req.user.id);
+    res.json(updated);
+  }));
+  app.delete("/api/assignments/:id", requireAuth, requireAdmin, wrap(async (req, res) => {
+    await saveAssignments((await loadAssignments()).filter((a) => a.id !== req.params.id), req.user.id);
+    res.json({ ok: true });
   }));
 
   app.get("/api/analytics", requireAuth, wrap(async (req, res) => {

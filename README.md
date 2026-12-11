@@ -3,8 +3,8 @@
 AI-powered question paper generator for **JEE Main**, **NEET UG** and **KCET**.
 Built with React 19, Vite, Tailwind CSS v4, React Router and Lucide icons.
 
-It works without a backend: everything runs on mock data stored in your browser (localStorage).
-When your backend is ready, set `VITE_USE_MOCK=false` in `.env` and the same screens call your API.
+It logs in against the Express backend in `backend/` (JWT auth, users in the main Supabase project).
+For an offline demo with fake accounts and mock data in the browser, set `VITE_USE_MOCK=true` in `.env`.
 
 ---
 
@@ -34,20 +34,28 @@ npm run lint      # ESLint
 
 Optional: `cp .env.example .env` to change the API URL or turn mock mode off.
 
-### Deploy to Vercel (dummy database)
+### Deploy to Vercel (frontend + API in one project)
 
-The deployed site runs on the built-in dummy database (mock data in each visitor's browser), so no backend is needed.
+One Vercel project serves both: the Vite build as static files and the backend as a serverless function
+(`api/index.js`, which wraps the Express app in `backend/src`). The browser calls `/api/...` on the same
+domain, so no CORS setup is needed.
 
-1. Push this repo to GitHub, then in Vercel choose **Add New → Project** and import it.
-2. Leave the defaults. `vercel.json` already sets the Vite build, the `dist` output and the SPA routing (page refreshes work on any route).
-3. Click **Deploy**. No environment variables are required, because `.env.production` sets `VITE_USE_MOCK=true`.
+1. In Vercel, import the GitHub repo (or open the existing project). Root Directory: the repository root.
+2. `vercel.json` already sets the install command (root + `backend/` dependencies), the Vite build,
+   SPA routing, `/api/*` → `api/index.js`, and a 60 s function limit (the first request on a cold instance
+   indexes all 8 question banks, ~10–12 s).
+3. Under **Settings → Environment Variables** (Production, and Preview if you use it) add the backend values
+   from `backend/.env`:
+   `JWT_SECRET`, `JWT_EXPIRES_IN`, `MAIN_DB`, `SUPABASE_DB1_URL` … `SUPABASE_DB8_URL`,
+   `SUPABASE_DB1_SERVICE_KEY` … `SUPABASE_DB8_SERVICE_KEY`, and optionally `ALLOW_SIGNUP`,
+   `INCLUDE_LEGACY_CHAPTERS`, `MIN_CHAPTER_QUESTIONS`, `INDEX_REFRESH_MINUTES`.
+   These are server-only: Vite only exposes `VITE_*` variables to the browser.
+4. Do **not** set `VITE_USE_MOCK=true` there. `.env.production` already sets `VITE_USE_MOCK=false` and
+   `VITE_API_URL=/api`.
+5. Redeploy, then check `https://<your-domain>/api/health`: it should report 8 configured databases.
 
-Or from the terminal: `npm i -g vercel`, then `vercel` (preview) or `vercel --prod`.
-
-Notes:
-- Data saved on the live site stays in that visitor's browser. Each person starts from the demo data and can reset it in **Settings**.
-- `backend/` and the database dumps are excluded from the upload by `.vercelignore`.
-- To switch to a real backend later, set `VITE_USE_MOCK=false` and `VITE_API_URL=https://your-api/api` under Vercel **Settings → Environment Variables** and redeploy.
+Visitors who used the old demo build still have a mock session in their browser; the app discards it
+and shows the login page.
 
 ---
 
@@ -126,8 +134,14 @@ npm run server:check                   # verifies every project (question counts
 npm run server                         # API on http://localhost:5000/api
 ```
 
-Then in the project root create `.env` with `VITE_USE_MOCK=false` (and `VITE_API_URL` if the API is not on
-port 5000) and restart `npm run dev`. Log in with an account from the `users` table (bcrypt `password_hash`).
+Then `cp .env.example .env` in the project root (`VITE_API_URL=/api`, `VITE_USE_MOCK=false`) and run
+`npm run dev`. Vite proxies `/api` to `http://localhost:5000`. Log in with an account from the `users` table
+(bcrypt `password_hash`).
+
+**Authentication**: `POST /api/auth/login` checks the bcrypt hash and returns a JWT signed with `JWT_SECRET`
+(valid `JWT_EXPIRES_IN`). The app sends it as `Authorization: Bearer …`. On page load it calls
+`GET /api/auth/me`, which re-reads the user (role/status changes apply) and returns a fresh token. Any 401
+signs the user out and shows the reason on the login page.
 
 **What it does**
 

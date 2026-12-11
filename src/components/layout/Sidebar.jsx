@@ -7,6 +7,7 @@ import {
   Library,
   ListTree,
   ChartColumn,
+  ClipboardList,
   Users,
   Settings,
   X,
@@ -15,6 +16,7 @@ import { useAuth } from "../../context/AuthContext";
 
 export const NAV_ITEMS = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { to: "/assignments", label: "Assignments", icon: ClipboardList },
   { to: "/exams", label: "Exams", icon: BookOpenCheck },
   { to: "/generate", label: "Generate Paper", icon: Sparkles },
   { to: "/papers", label: "My Papers", icon: FileText },

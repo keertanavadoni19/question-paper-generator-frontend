@@ -8,6 +8,10 @@ export default defineConfig({
   server: {
     port: 5173,
     open: true,
+    // Local dev: forward /api to the backend (npm run server:dev), same as Vercel serves it in production.
+    proxy: {
+      "/api": { target: process.env.VITE_PROXY_TARGET || "http://localhost:5000", changeOrigin: true },
+    },
   },
   build: {
     chunkSizeWarningLimit: 1000,

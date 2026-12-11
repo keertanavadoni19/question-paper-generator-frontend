@@ -8,6 +8,7 @@ import Tabs from "../components/ui/Tabs";
 import Input from "../components/ui/Input";
 import Select from "../components/ui/Select";
 import Loader from "../components/ui/Loader";
+import LoadError from "../components/ui/LoadError";
 import EmptyState from "../components/ui/EmptyState";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 import { useToast } from "../context/ToastContext";
@@ -33,11 +34,14 @@ export default function Syllabus() {
   const [newClass, setNewClass] = useState("11");
   const [addError, setAddError] = useState("");
   const [confirmReset, setConfirmReset] = useState(false);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     setSyllabus(null);
-    getSyllabus(examId).then(setSyllabus);
-  }, [examId]);
+    setError("");
+    getSyllabus(examId).then(setSyllabus).catch((err) => setError(err.message));
+  }, [examId, attempt]);
 
   useEffect(() => {
     if (syllabus) {
@@ -111,7 +115,9 @@ export default function Syllabus() {
         <Tabs value={subjectId} onChange={changeSubject} tabs={exam.subjects.map((s) => ({ value: s.subjectId, label: SUBJECTS[s.subjectId].name }))} />
       </div>
 
-      {!syllabus ? (
+      {error && !syllabus ? (
+        <LoadError what="the syllabus" message={error} onRetry={() => setAttempt((n) => n + 1)} />
+      ) : !syllabus ? (
         <Loader />
       ) : (
         <div className="grid gap-6 lg:grid-cols-3">

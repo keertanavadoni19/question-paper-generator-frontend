@@ -1,7 +1,9 @@
-# Only the frontend is deployed (mock / dummy database mode).
-backend
+# Uploaded to Vercel: the frontend (built by Vite) and the API (api/index.js -> backend/src).
+# Never upload secrets, local installs or the database dumps.
 Supabase_All_Databases
 node_modules
+backend/node_modules
+backend/.env
 dist
 .env
 .env.local
