@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { FileText, Layers, Library, CircleCheckBig, Sparkles, ArrowRight, Plus, ListTree, ChartColumn } from "lucide-react";
+import { FileText, Layers, Library, CircleCheckBig, Sparkles, ArrowRight, Plus, ListTree, ChartColumn, ClipboardList } from "lucide-react";
 
 import PageHeader from "../components/ui/PageHeader";
 import StatCard from "../components/ui/StatCard";
@@ -8,9 +8,11 @@ import Card from "../components/ui/Card";
 import Button from "../components/ui/Button";
 import Badge, { EXAM_COLOR } from "../components/ui/Badge";
 import Loader from "../components/ui/Loader";
+import LoadError from "../components/ui/LoadError";
 import EmptyState from "../components/ui/EmptyState";
 import BarChart from "../components/charts/BarChart";
 import ExamCard from "../components/paper/ExamCard";
+import AssignmentsWidget from "../components/assignments/AssignmentsWidget";
 import { useAuth } from "../context/AuthContext";
 import { getAnalytics } from "../services/analyticsService";
 import { listPapers } from "../services/paperService";
@@ -22,20 +24,32 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const [stats, setStats] = useState(null);
   const [papers, setPapers] = useState([]);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    Promise.all([getAnalytics(user), listPapers(user)]).then(([analytics, list]) => {
-      setStats(analytics);
-      setPapers(list.slice(0, 5));
-    });
-  }, [user]);
+    let alive = true;
+    setError("");
+    Promise.all([getAnalytics(user), listPapers(user)])
+      .then(([analytics, list]) => {
+        if (!alive) return;
+        setStats(analytics);
+        setPapers(list.slice(0, 5));
+      })
+      .catch((err) => alive && setError(err.message));
+    return () => {
+      alive = false;
+    };
+  }, [user, attempt]);
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 
   const quickActions = [
     { label: "Generate a paper", desc: "AI builds a paper from the exam pattern", icon: Sparkles, to: "/generate", tone: "bg-indigo-600 text-white" },
-    { label: "Add questions", desc: "Grow your question bank", icon: Plus, to: "/question-bank", tone: "bg-cyan-50 text-cyan-700" },
+    isAdmin
+      ? { label: "Commission exam", desc: "NEET, KCET or JEE: date, subjects & teachers", icon: ClipboardList, to: "/assignments?commission=1", tone: "bg-cyan-50 text-cyan-700" }
+      : { label: "Add questions", desc: "Grow your question bank", icon: Plus, to: "/question-bank", tone: "bg-cyan-50 text-cyan-700" },
     isAdmin
       ? { label: "Manage syllabus", desc: "Chapters & weightage per exam", icon: ListTree, to: "/syllabus", tone: "bg-amber-50 text-amber-700" }
       : { label: "View analytics", desc: "Your paper activity", icon: ChartColumn, to: "/analytics", tone: "bg-amber-50 text-amber-700" },
@@ -49,7 +63,9 @@ export default function Dashboard() {
         actions={<Button icon={Sparkles} onClick={() => navigate("/generate")}>Generate paper</Button>}
       />
 
-      {!stats ? (
+      {error && !stats ? (
+        <LoadError what="your dashboard" message={error} onRetry={() => setAttempt((n) => n + 1)} />
+      ) : !stats ? (
         <Loader />
       ) : (
         <div className="space-y-6">
@@ -72,6 +88,8 @@ export default function Dashboard() {
               </Link>
             ))}
           </div>
+
+          <AssignmentsWidget />
 
           <div className="grid gap-6 lg:grid-cols-5">
             <Card title="Recent papers" className="lg:col-span-3" bodyClassName="p-0" actions={<Link to="/papers" className="text-sm font-medium text-indigo-600 hover:text-indigo-500">View all</Link>}>

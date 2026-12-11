@@ -8,15 +8,19 @@ import { sleep, uid } from "../utils/helpers";
 //   teacher@qpgen.com / Teacher@123 (Teacher)
 const SEED_USERS = [
   { id: "u-admin", fullName: "Anita Rao", email: "admin@qpgen.com", password: "Admin@123", role: "admin", status: "active", createdAt: "2026-06-01T09:00:00.000Z" },
-  { id: "u-teacher", fullName: "Rahul Verma", email: "teacher@qpgen.com", password: "Teacher@123", role: "teacher", status: "active", createdAt: "2026-06-05T09:00:00.000Z" },
-  { id: "u-t2", fullName: "Meera Iyer", email: "meera@qpgen.com", password: "Teacher@123", role: "teacher", status: "active", createdAt: "2026-07-12T09:00:00.000Z" },
-  { id: "u-t3", fullName: "Karthik Gowda", email: "karthik@qpgen.com", password: "Teacher@123", role: "teacher", status: "inactive", createdAt: "2026-08-20T09:00:00.000Z" },
+  { id: "u-teacher", fullName: "Rahul Verma", email: "teacher@qpgen.com", password: "Teacher@123", role: "teacher", subject: "physics", status: "active", createdAt: "2026-06-05T09:00:00.000Z" },
+  { id: "u-t2", fullName: "Meera Iyer", email: "meera@qpgen.com", password: "Teacher@123", role: "teacher", subject: "chemistry", status: "active", createdAt: "2026-07-12T09:00:00.000Z" },
+  { id: "u-t3", fullName: "Karthik Gowda", email: "karthik@qpgen.com", password: "Teacher@123", role: "teacher", subject: "mathematics", status: "inactive", createdAt: "2026-08-20T09:00:00.000Z" },
 ];
 
 export function getMockUsers() {
   let users = storage.get("users");
   if (!users) {
     users = SEED_USERS;
+    storage.set("users", users);
+  } else if (users.some((u) => u.subject === undefined && SEED_USERS.some((s) => s.id === u.id && s.subject))) {
+    // demo data saved before departments existed: give the seed teachers their department
+    users = users.map((u) => (u.subject === undefined ? { ...u, subject: SEED_USERS.find((s) => s.id === u.id)?.subject ?? "" } : u));
     storage.set("users", users);
   }
   return users;
@@ -26,6 +30,7 @@ export const saveMockUsers = (users) => storage.set("users", users);
 const publicUser = ({ password: _password, ...user }) => user;
 
 // ── Session helpers ────────────────────────────────────────────
+// "Remember me" keeps the session in localStorage, otherwise sessionStorage (cleared when the tab closes).
 function saveSession(user, token, remember) {
   storage.remove("session");
   storage.remove("token");
@@ -33,8 +38,44 @@ function saveSession(user, token, remember) {
   storage.set("token", token, { session: !remember });
 }
 
+// Updates the stored user/token in whichever storage the session already lives in.
+function updateSession(user, token) {
+  const remember = localStorage.getItem("qpg:session") !== null;
+  storage.set("session", user, { session: !remember });
+  if (token) storage.set("token", token, { session: !remember });
+}
+
+const isMockToken = (token) => typeof token === "string" && token.startsWith("mock-");
+
+// Seconds-since-epoch expiry of a JWT, or null if it isn't one. (Read only: the backend verifies the signature.)
+function jwtExpiry(token) {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return typeof payload.exp === "number" ? payload.exp : null;
+  } catch {
+    return null;
+  }
+}
+
+// The stored user, but only if the stored token belongs to the current mode and has not expired.
+// A session left over from demo mode (mock token) is never sent to the real backend.
 export function getCurrentUser() {
-  return storage.get("session");
+  const user = storage.get("session");
+  const token = storage.get("token");
+  const valid = Boolean(user && token) && (USE_MOCK ? isMockToken(token) : !isMockToken(token) && (jwtExpiry(token) ?? 0) * 1000 > Date.now());
+  if (!valid) {
+    logout();
+    return null;
+  }
+  return user;
+}
+
+// Asks the backend whether the stored session is still valid; returns the fresh user record.
+export async function refreshSession() {
+  if (USE_MOCK) return getCurrentUser();
+  const data = await request("/auth/me");
+  updateSession(data.user, data.token);
+  return data.user;
 }
 
 export function logout() {
@@ -85,12 +126,15 @@ export async function signup({ fullName, email, password, role }) {
 }
 
 export async function updateProfile(userId, changes) {
-  if (!USE_MOCK) return request(`/users/${userId}`, { method: "PATCH", body: changes });
+  if (!USE_MOCK) {
+    const updated = await request(`/users/${userId}`, { method: "PATCH", body: changes });
+    updateSession(updated);
+    return updated;
+  }
   await sleep(400);
   const users = getMockUsers().map((u) => (u.id === userId ? { ...u, ...changes } : u));
   saveMockUsers(users);
   const updated = publicUser(users.find((u) => u.id === userId));
-  const remember = Boolean(localStorage.getItem("qpg:session"));
-  storage.set("session", updated, { session: !remember });
+  updateSession(updated);
   return updated;
 }

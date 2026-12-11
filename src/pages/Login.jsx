@@ -17,7 +17,7 @@ const DEMO_ACCOUNTS = [
 ];
 
 export default function Login() {
-  const { login } = useAuth();
+  const { login, sessionNotice } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const justRegistered = location.state?.registered;
@@ -45,6 +45,7 @@ export default function Login() {
   return (
     <AuthLayout title="Welcome back" subtitle="Log in to generate and manage your question papers.">
       {justRegistered && <Alert type="success">Account created successfully. Please log in.</Alert>}
+      {sessionNotice && !submitError && <Alert type="warning">{sessionNotice}</Alert>}
       {submitError && <Alert type="error">{submitError}</Alert>}
 
       <form noValidate onSubmit={handleSubmit(onSubmit)} className="space-y-5">

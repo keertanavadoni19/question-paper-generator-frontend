@@ -7,12 +7,15 @@ import Button from "../components/ui/Button";
 import Badge from "../components/ui/Badge";
 import SearchInput from "../components/ui/SearchInput";
 import Loader from "../components/ui/Loader";
+import LoadError from "../components/ui/LoadError";
 import EmptyState from "../components/ui/EmptyState";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { deleteUser, listUsers, updateUser } from "../services/userService";
 import { formatDate } from "../utils/helpers";
+import { DEPARTMENTS, departmentOf } from "../data/departments";
+import { getDepartments } from "../services/assignmentService";
 
 export default function Users() {
   const { user: me } = useAuth();
@@ -20,10 +23,15 @@ export default function Users() {
   const [users, setUsers] = useState(null);
   const [search, setSearch] = useState("");
   const [toDelete, setToDelete] = useState(null);
+  const [departments, setDepartments] = useState({});
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    listUsers().then(setUsers);
-  }, []);
+    setError("");
+    listUsers().then(setUsers).catch((err) => setError(err.message));
+    getDepartments().then((d) => setDepartments(d ?? {})).catch(() => {});
+  }, [attempt]);
 
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -45,22 +53,25 @@ export default function Users() {
 
   return (
     <>
-      <PageHeader title="Users" subtitle="Manage Admin and Teacher accounts." />
+      <PageHeader title="Users" subtitle="Manage Admin and Teacher accounts and their departments. Appoint HODs on the Assignments page." />
       <Card bodyClassName="p-0">
         <div className="border-b border-slate-100 p-4">
           <SearchInput value={search} onChange={setSearch} placeholder="Search name or email" className="max-w-sm" />
         </div>
-        {!users ? (
+        {error && !users ? (
+          <LoadError what="users" message={error} onRetry={() => setAttempt((n) => n + 1)} />
+        ) : !users ? (
           <Loader />
         ) : !filtered.length ? (
           <EmptyState icon={UsersIcon} title="No users found" />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[680px] text-sm">
+            <table className="w-full min-w-[820px] text-sm">
               <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
                 <tr>
                   <th className="px-5 py-3 font-semibold">User</th>
                   <th className="px-5 py-3 font-semibold">Role</th>
+                  <th className="px-5 py-3 font-semibold">Department</th>
                   <th className="px-5 py-3 font-semibold">Status</th>
                   <th className="px-5 py-3 font-semibold">Joined</th>
                   <th className="px-5 py-3"><span className="sr-only">Actions</span></th>
@@ -86,6 +97,22 @@ export default function Users() {
                           <option value="admin">Admin</option>
                           <option value="teacher">Teacher</option>
                         </select>
+                      </td>
+                      <td className="px-5 py-3">
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={departmentOf(u)}
+                            onChange={(e) => change(u.id, { subject: e.target.value }, e.target.value ? `${u.fullName} moved to ${DEPARTMENTS.find((d) => d.id === e.target.value).name}` : `${u.fullName} removed from department`)}
+                            className="rounded-md border border-slate-200 bg-white px-2 py-1 text-sm"
+                            aria-label={`Department of ${u.fullName}`}
+                          >
+                            <option value="">—</option>
+                            {DEPARTMENTS.map((d) => (
+                              <option key={d.id} value={d.id}>{d.name}</option>
+                            ))}
+                          </select>
+                          {Object.values(departments).some((d) => d?.hodId === u.id) && <Badge color="amber">HOD</Badge>}
+                        </div>
                       </td>
                       <td className="px-5 py-3">
                         <button

@@ -13,6 +13,7 @@ import QuestionBank from "../pages/QuestionBank";
 import Syllabus from "../pages/Syllabus";
 import Analytics from "../pages/Analytics";
 import Users from "../pages/Users";
+import Assignments from "../pages/Assignments";
 import Settings from "../pages/Settings";
 import NotFound from "../pages/NotFound";
 import Unauthorized from "../pages/Unauthorized";
@@ -30,6 +31,7 @@ export default function AppRoutes() {
       <Route element={<ProtectedRoute />}>
         <Route element={<DashboardLayout />}>
           <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/assignments" element={<Assignments />} />
           <Route path="/exams" element={<ExamSelection />} />
           <Route path="/generate" element={<GeneratePaper />} />
           <Route path="/papers" element={<Papers />} />

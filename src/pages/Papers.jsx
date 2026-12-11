@@ -9,6 +9,7 @@ import Select from "../components/ui/Select";
 import SearchInput from "../components/ui/SearchInput";
 import Badge, { EXAM_COLOR } from "../components/ui/Badge";
 import Loader from "../components/ui/Loader";
+import LoadError from "../components/ui/LoadError";
 import EmptyState from "../components/ui/EmptyState";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 import { useAuth } from "../context/AuthContext";
@@ -27,10 +28,13 @@ export default function Papers() {
   const [statusFilter, setStatusFilter] = useState("");
   const [toDelete, setToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    listPapers(user).then(setPapers);
-  }, [user]);
+    setError("");
+    listPapers(user).then(setPapers).catch((err) => setError(err.message));
+  }, [user, attempt]);
 
   const filtered = useMemo(() => {
     if (!papers) return [];
@@ -73,7 +77,9 @@ export default function Papers() {
           <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} placeholder="Any status" options={[{ value: "draft", label: "Draft" }, { value: "final", label: "Final" }]} aria-label="Filter by status" />
         </div>
 
-        {!papers ? (
+        {error && !papers ? (
+          <LoadError what="papers" message={error} onRetry={() => setAttempt((n) => n + 1)} />
+        ) : !papers ? (
           <Loader />
         ) : !filtered.length ? (
           <EmptyState

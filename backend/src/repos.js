@@ -69,6 +69,7 @@ export function usersRepo(db) {
       const row = {};
       if (changes.fullName !== undefined) row.name = String(changes.fullName).trim();
       if (changes.email !== undefined) row.email = String(changes.email).trim().toLowerCase();
+      if (changes.subject !== undefined) row.subject = String(changes.subject ?? "").trim() || null;
       if (changes.role !== undefined) row.role = changes.role === "admin" ? "admin" : "teacher";
       if (changes.status !== undefined) {
         row.status = changes.status === "active" ? "active" : "disabled";

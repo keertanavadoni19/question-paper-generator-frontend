@@ -3,6 +3,7 @@ import { CircleAlert, CircleCheck } from "lucide-react";
 const STYLES = {
   error: { box: "border-red-200 bg-red-50 text-red-700", Icon: CircleAlert },
   success: { box: "border-green-200 bg-green-50 text-green-700", Icon: CircleCheck },
+  warning: { box: "border-amber-200 bg-amber-50 text-amber-800", Icon: CircleAlert },
 };
 
 // Reusable banner for form-level messages (e.g. "Invalid email or password").
